@@ -3,7 +3,7 @@
  */
 
 import * as THREE from 'three';
-import { buildChunkGeometry } from './chunkGeometry.js';
+import { applyChunkData } from './chunkGeometry.js';
 
 export class Chunk {
   constructor(size, material) {
@@ -21,29 +21,21 @@ export class Chunk {
     this.inUse = false;
   }
 
-  init(cx, cz, lod, sampler, segments) {
+  init(cx, cz, lod, data) {
     this.cx = cx;
     this.cz = cz;
     this.lod = lod;
     this.key = `${cx},${cz}`;
     this.inUse = true;
 
-    if (this.geometry) {
-      this.geometry.dispose();
-    }
-
-    this.geometry = buildChunkGeometry(null, cx, cz, this.size, segments, sampler);
+    this.geometry = applyChunkData(this.geometry || new THREE.BufferGeometry(), data);
     this.mesh.geometry = this.geometry;
     this.mesh.visible = true;
   }
 
-  updateLOD(lod, sampler, segments) {
-    if (this.lod === lod) return;
+  updateLOD(lod, data) {
     this.lod = lod;
-    if (this.geometry) {
-      this.geometry.dispose();
-    }
-    this.geometry = buildChunkGeometry(null, this.cx, this.cz, this.size, segments, sampler);
+    this.geometry = applyChunkData(this.geometry || new THREE.BufferGeometry(), data);
     this.mesh.geometry = this.geometry;
   }
 

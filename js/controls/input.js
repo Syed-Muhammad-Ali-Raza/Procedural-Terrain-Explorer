@@ -3,8 +3,9 @@
  */
 
 export class InputManager {
-  constructor(domElement) {
+  constructor(domElement, onLockError = null) {
     this.domElement = domElement;
+    this.onLockError = onLockError;
     this.keys = new Map();
     this.mouseDelta = { x: 0, y: 0 };
     this.isPointerLocked = false;
@@ -75,10 +76,15 @@ export class InputManager {
   }
 
   requestPointerLock() {
+    const deny = (error) => {
+      console.warn('Pointer lock request rejected:', error);
+      if (this.onLockError) this.onLockError();
+    };
     try {
-      this.domElement.requestPointerLock();
+      const result = this.domElement.requestPointerLock();
+      if (result && typeof result.catch === 'function') result.catch(deny);
     } catch (e) {
-      console.warn('Pointer lock request rejected:', e);
+      deny(e);
     }
   }
 

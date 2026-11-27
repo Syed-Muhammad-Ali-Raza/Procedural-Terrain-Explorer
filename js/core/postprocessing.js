@@ -87,11 +87,18 @@ export function createPostProcessing(renderer, scene, camera) {
     }
   }
 
+  function setVignette(val) {
+    if (vignettePass) {
+      vignettePass.enabled = Boolean(val);
+    }
+  }
+
   return {
     render,
     resize,
     setEnabled,
     setBloomIntensity,
+    setVignette,
     isEnabled: () => enabled
   };
 }

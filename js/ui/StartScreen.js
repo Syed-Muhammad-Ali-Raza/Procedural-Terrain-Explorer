@@ -3,6 +3,7 @@
  */
 
 import { BIOMES } from '../config/biomes.js';
+import { buildShareUrl } from '../utils/urlState.js';
 
 export function createStartScreen(container, state, onStart) {
   const overlay = document.createElement('div');
@@ -20,7 +21,7 @@ export function createStartScreen(container, state, onStart) {
       <div class="start-field">
         <label class="start-label">World Seed</label>
         <div class="start-input-row">
-          <input type="text" id="start-seed-input" class="start-input" value="${state.get('seed')}" />
+          <input type="text" id="start-seed-input" class="start-input" />
           <button id="start-seed-random" class="start-btn-secondary" title="Random Seed">🎲</button>
         </div>
       </div>
@@ -45,6 +46,10 @@ export function createStartScreen(container, state, onStart) {
         <span class="btn-arrow">→</span>
       </button>
 
+      <div class="start-links">
+        <button id="start-copy-link" class="start-link-btn" type="button">🔗 Copy share link</button>
+      </div>
+
       <div class="start-hints">
         <span>Controls: <b>WASD</b> move, <b>Space/Shift</b> fly, <b>G</b> settings, <b>H</b> help</span>
       </div>
@@ -54,8 +59,10 @@ export function createStartScreen(container, state, onStart) {
   container.appendChild(overlay);
 
   const seedInput = overlay.querySelector('#start-seed-input');
+  seedInput.value = state.get('seed');
   const seedRandom = overlay.querySelector('#start-seed-random');
   const enterBtn = overlay.querySelector('#start-btn-enter');
+  const copyBtn = overlay.querySelector('#start-copy-link');
   const pills = overlay.querySelectorAll('.biome-pill');
 
   seedInput.addEventListener('input', (e) => {
@@ -74,6 +81,25 @@ export function createStartScreen(container, state, onStart) {
       p.classList.add('active');
       state.set('biome', p.dataset.biome);
     });
+  });
+
+  copyBtn.addEventListener('click', async () => {
+    const link = buildShareUrl(state.snapshot());
+    try {
+      await navigator.clipboard.writeText(link);
+    } catch {
+      const helper = document.createElement('textarea');
+      helper.value = link;
+      helper.style.position = 'fixed';
+      helper.style.opacity = '0';
+      document.body.appendChild(helper);
+      helper.select();
+      document.execCommand('copy');
+      helper.remove();
+    }
+    const original = copyBtn.textContent;
+    copyBtn.textContent = '✓ Copied!';
+    window.setTimeout(() => { copyBtn.textContent = original; }, 1600);
   });
 
   enterBtn.addEventListener('click', () => {

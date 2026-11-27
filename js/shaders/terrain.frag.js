@@ -53,6 +53,10 @@ void main() {
   float sandEdge = smoothstep(-1.5, 1.5, h - uWaterLevel);
   col = mix(col, uColorSand, sandEdge);
   
+  // Wet shoreline: darker, slightly reflective band just above the waterline.
+  float wetness = 1.0 - smoothstep(0.0, 2.5, h - uWaterLevel);
+  col = mix(col, uColorDeep * 0.85, wetness * 0.4);
+
   // 3. Grass
   float grassEdge = smoothstep(1.5, 6.5, h - uWaterLevel);
   col = mix(col, uColorGrass, grassEdge);

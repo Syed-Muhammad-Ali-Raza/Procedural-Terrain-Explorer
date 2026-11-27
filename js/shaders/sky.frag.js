@@ -33,7 +33,7 @@ void main() {
   
   // Sun disc & glow
   float sunDisc = smoothstep(0.9995 - uSunSize * 0.001, 0.9998, sunDot);
-  float sunGlow = pow(sunDot, 16.0) * 0.6 + pow(sunDot, 4.0) * 0.2;
+  float sunGlow = pow(sunDot, 64.0) * 0.35 + pow(sunDot, 16.0) * 0.6 + pow(sunDot, 4.0) * 0.2;
   vec3 sun = uSunColor * (sunDisc * 2.0 + sunGlow);
   
   // Moon calculation

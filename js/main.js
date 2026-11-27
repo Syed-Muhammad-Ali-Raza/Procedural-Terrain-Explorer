@@ -7,10 +7,13 @@ import { BIOMES } from './config/biomes.js';
 import { QUALITY_PRESETS, detectDeviceQuality } from './config/quality.js';
 import { createState } from './utils/state.js';
 import { decodeUrlState, updateUrlHash } from './utils/urlState.js';
+import { loadSettings, saveSettings } from './utils/persistence.js';
+import { showToast, showFatalError } from './ui/toast.js';
 import { createTerrainSampler } from './noise/terrainHeight.js';
 import { createRenderer } from './core/renderer.js';
 import { createScene } from './core/scene.js';
 import { createLoop } from './core/loop.js';
+import { createFrameUpdater } from './core/frame.js';
 import { createPostProcessing } from './core/postprocessing.js';
 import { createTerrainMaterial } from './world/terrainMaterial.js';
 import { ChunkManager } from './world/ChunkManager.js';
@@ -30,13 +33,36 @@ import { HelpOverlay } from './ui/HelpOverlay.js';
 import { captureScreenshot } from './ui/screenshot.js';
 
 function init() {
+  const saved = loadSettings();
   const urlState = decodeUrlState();
-  const initialQuality = detectDeviceQuality();
+  const initialQuality = urlState.quality || saved.quality || detectDeviceQuality();
   const state = createState({
     ...DEFAULT_CONFIG,
+    ...saved,
     quality: initialQuality,
     ...urlState
   });
+
+  // Preset rendering defaults apply unless the user explicitly shared/saved them.
+  const initialPreset = QUALITY_PRESETS[initialQuality] || QUALITY_PRESETS.high;
+  if (urlState.shadows === undefined && saved.shadows === undefined) {
+    state.set('shadows', initialPreset.shadows, false);
+  }
+  if (urlState.postprocessing === undefined && saved.postprocessing === undefined) {
+    state.set('postprocessing', initialPreset.postprocessing, false);
+  }
+  if (urlState.cloudsEnabled === undefined && saved.cloudsEnabled === undefined) {
+    state.set('cloudsEnabled', initialPreset.clouds, false);
+  }
+
+  // A single place for config handed to the sampler and chunk manager.
+  function effectiveConfig() {
+    const q = QUALITY_PRESETS[state.get('quality')] || QUALITY_PRESETS.high;
+    return {
+      ...state.snapshot(),
+      vegetationDensity: state.get('vegetationDensity') * q.vegetationDensityMult
+    };
+  }
 
   const canvas = document.getElementById('webgl-canvas');
   const uiRoot = document.getElementById('ui-root');
@@ -45,9 +71,11 @@ function init() {
   const renderer = createRenderer(canvas);
   let activeBiome = BIOMES[state.get('biome')] || BIOMES.temperate;
   const sceneWrap = createScene(activeBiome.fogColorDay);
-  const sampler = createTerrainSampler(state.snapshot());
+  const sampler = createTerrainSampler(effectiveConfig());
 
-  const input = new InputManager(canvas);
+  const input = new InputManager(canvas, () => {
+    showToast('Click the world to capture your mouse, or drag to look around.');
+  });
   const cameraRig = new CameraRig(canvas, uiRoot, input, sampler, state.snapshot());
   const postProcessing = createPostProcessing(renderer.instance, sceneWrap.instance, cameraRig.camera);
 
@@ -59,7 +87,7 @@ function init() {
     terrainMat,
     sampler,
     vegManager,
-    state.snapshot(),
+    effectiveConfig(),
     activeBiome
   );
 
@@ -76,9 +104,20 @@ function init() {
   const water = createWater(state.snapshot(), activeBiome);
   sceneWrap.instance.add(water.mesh);
 
+  clouds.setVisible(state.get('cloudsEnabled'));
+  postProcessing.setEnabled(state.get('postprocessing'));
+  postProcessing.setVignette(state.get('vignette'));
+
   // Apply initial quality preset
   const qConfig = QUALITY_PRESETS[state.get('quality')] || QUALITY_PRESETS.high;
   chunkManager.setQuality(qConfig.lodSegments, state.get('viewDistance'));
+
+  const adaptive = { scale: 1 };
+  function resizeRenderer() {
+    const q = QUALITY_PRESETS[state.get('quality')] || QUALITY_PRESETS.high;
+    renderer.resize(window.innerWidth, window.innerHeight, q.pixelRatioMax * adaptive.scale);
+  }
+  resizeRenderer();
 
   // UI Setup
   const hud = new Hud(uiRoot, state, {
@@ -108,8 +147,9 @@ function init() {
     panel.setGenerating(true);
     if (regenTimer) clearTimeout(regenTimer);
     regenTimer = setTimeout(() => {
-      sampler.rebuild(state.snapshot());
-      chunkManager.config = state.snapshot();
+      const config = effectiveConfig();
+      sampler.rebuild(config);
+      chunkManager.config = config;
       terrainMat.updateParams(state.get('waterLevel'), state.get('heightScale'));
       chunkManager.regenerateAll();
       updateUrlHash(state.snapshot());
@@ -146,7 +186,10 @@ function init() {
     chunkManager.regenerateAll();
   });
 
-  state.subscribe('waterLevel', (wl) => water.setParams(wl));
+  state.subscribe('waterLevel', (wl) => {
+    water.setParams(wl);
+    terrainMat.updateParams(wl);
+  });
   state.subscribe('waveHeight', (wh) => water.setParams(undefined, wh));
   state.subscribe('waveSpeed', (ws) => water.setParams(undefined, undefined, ws));
   state.subscribe('waterFoam', (wf) => water.setParams(undefined, undefined, undefined, wf));
@@ -158,19 +201,39 @@ function init() {
 
   state.subscribe('quality', (qKey) => {
     const q = QUALITY_PRESETS[qKey] || QUALITY_PRESETS.high;
-    renderer.resize(window.innerWidth, window.innerHeight, q.pixelRatioMax);
+    adaptive.scale = 1;
+    resizeRenderer();
+    state.set('shadows', q.shadows, false);
+    renderer.instance.shadowMap.enabled = q.shadows;
+    renderer.instance.shadowMap.needsUpdate = true;
+    postProcessing.setEnabled(q.postprocessing);
+    clouds.setVisible(q.clouds);
+    chunkManager.config = effectiveConfig();
     chunkManager.setQuality(q.lodSegments, state.get('viewDistance'));
   });
 
   state.subscribe('wireframe', (w) => { terrainMat.instance.wireframe = w; });
-  state.subscribe('shadows', (s) => { renderer.instance.shadowMap.enabled = s; });
+  state.subscribe('shadows', (s) => {
+    renderer.instance.shadowMap.enabled = s;
+    renderer.instance.shadowMap.needsUpdate = true;
+  });
   state.subscribe('postprocessing', (p) => postProcessing.setEnabled(p));
+  state.subscribe('vignette', (v) => postProcessing.setVignette(v));
   state.subscribe('bloomIntensity', (b) => postProcessing.setBloomIntensity(b));
 
   state.subscribe('cameraMode', (m) => cameraRig.setMode(m));
   state.subscribe('fov', (f) => cameraRig.setFov(f));
   state.subscribe('flySpeed', (s) => { cameraRig.config.flySpeed = s; });
   state.subscribe('walkSpeed', (s) => { cameraRig.config.walkSpeed = s; });
+
+  // Share links and saved settings always mirror the live state.
+  let saveTimer = null;
+  state.subscribe('*', () => {
+    const snapshot = state.snapshot();
+    updateUrlHash(snapshot);
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => saveSettings(snapshot), 300);
+  });
 
   // Quick keyboard shortcuts for camera mode (1: Fly, 2: Walk, 3: Orbit)
   window.addEventListener('keydown', (e) => {
@@ -185,58 +248,43 @@ function init() {
   window.addEventListener('resize', () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const q = QUALITY_PRESETS[state.get('quality')] || QUALITY_PRESETS.high;
-    renderer.resize(w, h, q.pixelRatioMax);
+    resizeRenderer();
     cameraRig.resize(w, h);
     postProcessing.resize(w, h);
   });
 
   // Main Render Loop
-  const loop = createLoop((dt, time, fps) => {
-    cameraRig.update(dt);
-    timeOfDay.update(dt, activeBiome);
-
-    // Sync time back to state display if auto-time is active
-    if (timeOfDay.autoTime) {
-      state.set('timeOfDay', timeOfDay.time, false);
-    }
-
-    // Update environmental lights & sky
-    sceneWrap.updateLights(
-      timeOfDay.sunDirection,
-      timeOfDay.sunColor,
-      timeOfDay.ambientColor,
-      timeOfDay.fogColor,
-      timeOfDay.fogDensity
-    );
-    sceneWrap.updateShadowTarget(cameraRig.position);
-
-    terrainMat.updateLighting(
-      timeOfDay.sunDirection,
-      timeOfDay.sunColor,
-      timeOfDay.ambientColor,
-      timeOfDay.fogColor,
-      timeOfDay.fogDensity
-    );
-
-    sky.update(timeOfDay, cameraRig.position);
-    stars.update(timeOfDay.sunDirection, state.get('starsIntensity'));
-    clouds.update(dt, cameraRig.position);
-    water.update(dt, time, cameraRig.position, timeOfDay, activeBiome);
-    vegManager.update(time, state.get('windSpeed'), state.get('windStrength'));
-
-    // Update chunk streaming around player
-    chunkManager.update(cameraRig.position);
-
-    // Update UI telemetry
-    hud.update(fps, cameraRig.position, timeOfDay.time, chunkManager.getActiveCount());
-    minimap.update(cameraRig.position, cameraRig.quaternion);
-
-    // Render frame
-    postProcessing.render(dt);
+  const updateFrame = createFrameUpdater({
+    cameraRig,
+    timeOfDay,
+    renderer,
+    chunkManager,
+    state,
+    sceneWrap,
+    terrainMat,
+    sky,
+    stars,
+    clouds,
+    water,
+    vegManager,
+    hud,
+    minimap,
+    postProcessing,
+    adaptive,
+    resizeRenderer,
+    notify: showToast,
+    activeBiome: () => activeBiome
   });
+  const loop = createLoop(updateFrame);
 
   loop.start();
 }
 
-window.addEventListener('DOMContentLoaded', init);
+window.addEventListener('DOMContentLoaded', () => {
+  try {
+    init();
+  } catch (error) {
+    console.error('Fatal initialization error:', error);
+    showFatalError((error && error.message) || String(error));
+  }
+});

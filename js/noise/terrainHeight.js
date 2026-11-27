@@ -12,15 +12,21 @@ export function createTerrainSampler(initialSettings) {
   let simplex = createSimplex(settings.seed);
   let moistureSimplex = createSimplex((settings.seed || '') + '_moisture');
 
+  // Shared height cache: chunks, vegetation, walk physics, and the minimap all
+  // query the same sampler, so identical coordinates are evaluated only once.
+  const heightCache = new Map();
+  const CACHE_LIMIT = 120000;
+
   function rebuild(newSettings) {
     settings = { ...settings, ...newSettings };
     if (newSettings.seed !== undefined) {
       simplex = createSimplex(settings.seed);
       moistureSimplex = createSimplex(settings.seed + '_moisture');
     }
+    heightCache.clear();
   }
 
-  function getHeight(x, z) {
+  function computeHeight(x, z) {
     const noise2D = simplex.noise2D;
     let wx = x;
     let wz = z;
@@ -67,6 +73,17 @@ export function createTerrainSampler(initialSettings) {
       h = h * falloff - (1.0 - falloff) * 20.0;
     }
 
+    return h;
+  }
+
+  function getHeight(x, z) {
+    const key = `${Math.round(x * 1000)},${Math.round(z * 1000)}`;
+    const cached = heightCache.get(key);
+    if (cached !== undefined) return cached;
+
+    const h = computeHeight(x, z);
+    if (heightCache.size >= CACHE_LIMIT) heightCache.clear();
+    heightCache.set(key, h);
     return h;
   }
 

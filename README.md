@@ -37,17 +37,19 @@ Hosted on GitHub Pages. Every push to `main` triggers an automatic deployment vi
 Because ES modules use browser `import` statements, run this project with any local HTTP static server:
 
 ```bash
-# Option 1: Using npx serve (already running)
+# Option 1: zero-dependency local server (Node 20+)
+npm start
+
+# Option 2: Using npx serve
 npx serve -l 8000 .
 
-# Option 2: Using Python 3
+# Option 3: Using Python 3
 python -m http.server 8000
-
-# Option 3: Using Node http-server
-npx http-server -p 8000
 ```
 
 Then open your browser at **[http://localhost:8000](http://localhost:8000)**.
+
+Run the unit tests with `npm test` (no dependencies to install).
 
 ---
 
@@ -94,7 +96,14 @@ Then open your browser at **[http://localhost:8000](http://localhost:8000)**.
    - **Alien World:** Bioluminescent purple peaks, cyan oceans, exotic flora.
 
 6. **Shareable Worlds via URL State:**
-   - Changing the seed, biome, or noise parameters automatically syncs to `window.location.hash`, allowing instant link sharing.
+   - Changing the seed, biome, or noise parameters automatically syncs to `window.location.hash`. The start screen has a **Copy share link** button, and settings persist locally between visits (shared links always win).
+
+7. **Worker-Based Streaming & Adaptive Quality:**
+   - Chunk geometry is generated in a module Web Worker with transferable typed arrays; normals are derived from the height grid (one noise evaluation per vertex instead of five). A shared height cache serves physics, vegetation, and the minimap.
+   - Quality presets now apply shadows, clouds, vegetation density, and post-processing. Sustained low FPS automatically lowers render resolution, then restores it when performance recovers.
+
+8. **Tests & CI:**
+   - `npm test` runs Node's built-in test runner over the pure modules (noise, sampler, state, URL encoding, chunk data). GitHub Actions runs the same suite on every push and pull request.
 
 ---
 
