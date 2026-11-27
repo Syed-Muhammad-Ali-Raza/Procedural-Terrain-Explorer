@@ -4,6 +4,14 @@ An infinite, explorable 3D landscape generator built entirely in vanilla JavaScr
 
 ---
 
+## 🌐 Live Demo
+
+**[https://syed-muhammad-ali-raza.github.io/Procedural-Terrain-Explorer/](https://syed-muhammad-ali-raza.github.io/Procedural-Terrain-Explorer/)**
+
+Hosted on GitHub Pages. Every push to `main` triggers an automatic deployment via [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml). To deploy elsewhere, copy `index.html`, `css/`, and `js/` to any static host.
+
+---
+
 ## 🖼️ Screenshots
 
 ### 🌅 Main 3D Terrain View
